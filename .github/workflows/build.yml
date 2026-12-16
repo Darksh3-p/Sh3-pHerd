@@ -18,9 +18,22 @@ jobs:
         run: |
           zip=$(ls *.zip | sort -V | tail -n 1)
           echo "Building $zip"
-          rm -rf app
-          7z x "$zip" -oapp -y > /dev/null
-          test -f app/src-tauri/Cargo.toml || { echo "No src-tauri/Cargo.toml inside $zip"; exit 1; }
+          rm -rf app _unz
+          7z x "$zip" -o_unz -y > /dev/null
+
+          # Find src-tauri/Cargo.toml (shallowest match), whether or not the
+          # zip wraps everything in a top-level folder.
+          cargo=$(find _unz -maxdepth 4 -path '*/src-tauri/Cargo.toml' \
+                    -not -path '*/node_modules/*' | awk '{ print length, $0 }' | sort -n | head -n 1 | cut -d' ' -f2-)
+          if [ -z "$cargo" ]; then
+            echo "No src-tauri/Cargo.toml inside $zip"
+            exit 1
+          fi
+
+          root=$(dirname "$(dirname "$cargo")")
+          echo "App root: $root"
+          mv "$root" app
+          test -f app/src-tauri/Cargo.toml
       - name: Build the EXE installer
         working-directory: app
         shell: bash
