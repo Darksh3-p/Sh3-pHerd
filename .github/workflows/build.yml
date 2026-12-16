@@ -19,7 +19,7 @@ jobs:
           zip=$(ls *.zip | sort -V | tail -n 1)
           echo "Building $zip"
           rm -rf app
-          unzip -q "$zip" -d app
+          7z x "$zip" -oapp -y > /dev/null
           test -f app/src-tauri/Cargo.toml || { echo "No src-tauri/Cargo.toml inside $zip"; exit 1; }
       - name: Build the EXE installer
         working-directory: app
