@@ -20,7 +20,7 @@ jobs:
         run: |
           zip=$(ls *.zip | sort -V | tail -n 1)
           echo "Building $zip"
-          unzip -q "$zip" -d _build
+          7z x "$zip" -o_build -y > /dev/null
           pkg=$(find _build -name package.json -not -path '*/node_modules/*' | head -n 1)
           [ -n "$pkg" ] || { echo "No package.json inside $zip"; exit 1; }
           echo "PROJECT=$(dirname "$pkg")" >> "$GITHUB_ENV"
