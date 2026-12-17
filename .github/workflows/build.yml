@@ -1,53 +1,50 @@
-name: build
-
+name: build-from-zip
 on:
   workflow_dispatch:
   push:
-    tags:
-      - "v*"
-
-permissions:
-  contents: write
+    paths: ['*.zip']
 
 jobs:
   build:
-    # Windows only for now. To build Linux or macOS again, restore the matrix:
-    # os: [windows-latest, ubuntu-22.04, macos-latest]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-node@v4
         with:
-          node-version: lts/*
-
+          node-version: 22
       - uses: dtolnay/rust-toolchain@stable
-
-      - uses: swatinem/rust-cache@v2
-        with:
-          workspaces: "./src-tauri -> target"
-
-      - name: Install npm packages
-        run: npm install
-
-      - name: Generate icons if missing
+      - name: Unzip the newest zip
         shell: bash
         run: |
-          if [ ! -f src-tauri/icons/icon.ico ]; then
-            npx tauri icon app-icon.png
+          zip=$(ls *.zip | sort -V | tail -n 1)
+          echo "Building $zip"
+          rm -rf app
+          7z x "$zip" -oapp -y > /dev/null
+          test -f app/src-tauri/Cargo.toml || { echo "No src-tauri/Cargo.toml inside $zip"; exit 1; }
+          rm -rf app _unz
+          7z x "$zip" -o_unz -y > /dev/null
+
+          # Find src-tauri/Cargo.toml (shallowest match), whether or not the
+          # zip wraps everything in a top-level folder.
+          cargo=$(find _unz -maxdepth 4 -path '*/src-tauri/Cargo.toml' \
+                    -not -path '*/node_modules/*' | awk '{ print length, $0 }' | sort -n | head -n 1 | cut -d' ' -f2-)
+          if [ -z "$cargo" ]; then
+            echo "No src-tauri/Cargo.toml inside $zip"
+            exit 1
           fi
 
-      - uses: tauri-apps/tauri-action@v0
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          tagName: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
-          releaseName: "Chatter Dev Team ${{ github.ref_name }}"
-          releaseDraft: true
-          prerelease: false
-
+          root=$(dirname "$(dirname "$cargo")")
+          echo "App root: $root"
+          mv "$root" app
+          test -f app/src-tauri/Cargo.toml
+      - name: Build the EXE installer
+        working-directory: app
+        shell: bash
+        run: |
+          npx --yes @tauri-apps/cli@2 icon app-icon.png
+          npx --yes @tauri-apps/cli@2 build --bundles nsis
       - uses: actions/upload-artifact@v4
         with:
-          name: chatter-devteam-windows
-          path: src-tauri/target/release/bundle/**
-          if-no-files-found: warn
+          name: installer
+          path: app/src-tauri/target/release/bundle/nsis/*.exe
+          if-no-files-found: error
