@@ -9,25 +9,26 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+
       - uses: dtolnay/rust-toolchain@stable
+
       - name: Unzip the newest zip
         shell: bash
         run: |
           zip=$(ls *.zip | sort -V | tail -n 1)
           echo "Building $zip"
-          rm -rf app
-          7z x "$zip" -oapp -y > /dev/null
-          test -f app/src-tauri/Cargo.toml || { echo "No src-tauri/Cargo.toml inside $zip"; exit 1; }
           rm -rf app _unz
           7z x "$zip" -o_unz -y > /dev/null
 
-          # Find src-tauri/Cargo.toml (shallowest match), whether or not the
-          # zip wraps everything in a top-level folder.
+          # Find src-tauri/Cargo.toml (shallowest match), whether or not
+          # the zip wraps everything in a top-level folder.
           cargo=$(find _unz -maxdepth 4 -path '*/src-tauri/Cargo.toml' \
-                    -not -path '*/node_modules/*' | awk '{ print length, $0 }' | sort -n | head -n 1 | cut -d' ' -f2-)
+                    -not -path '*/node_modules/*' \
+                  | awk '{ print length, $0 }' | sort -n | head -n 1 | cut -d' ' -f2-)
           if [ -z "$cargo" ]; then
             echo "No src-tauri/Cargo.toml inside $zip"
             exit 1
@@ -37,12 +38,26 @@ jobs:
           echo "App root: $root"
           mv "$root" app
           test -f app/src-tauri/Cargo.toml
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app/src-tauri
+
+      - name: Install JS dependencies
+        working-directory: app
+        shell: bash
+        run: |
+          if [ -f package-lock.json ]; then npm ci; else npm install; fi
+
       - name: Build the EXE installer
         working-directory: app
         shell: bash
         run: |
-          npx --yes @tauri-apps/cli@2 icon app-icon.png
+          if [ -f app-icon.png ]; then
+            npx --yes @tauri-apps/cli@2 icon app-icon.png
+          fi
           npx --yes @tauri-apps/cli@2 build --bundles nsis
+
       - uses: actions/upload-artifact@v4
         with:
           name: installer
